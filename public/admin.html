@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HiveChat · 管理后台</title>
+<style>
+  :root { --blue: #2563eb; --bg: #f3f4f6; --card: #fff; --line: #e5e7eb; --red: #dc2626; --text: #111827; --sub: #6b7280; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 24px 16px 80px; }
+  h1 { font-size: 22px; margin-bottom: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=text], input[type=password] { flex: 1; min-width: 200px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; }
+  button { padding: 10px 16px; border: none; border-radius: 8px; font-size: 14px; cursor: pointer; background: var(--blue); color: #fff; }
+  button.ghost { background: #eef2ff; color: var(--blue); }
+  button.danger { background: #fee2e2; color: var(--red); }
+  button:disabled { opacity: .5; cursor: default; }
+  .conv { border-bottom: 1px solid var(--line); padding: 12px 0; }
+  .conv:last-child { border-bottom: none; }
+  .conv-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .conv-name { font-weight: 600; font-size: 16px; }
+  .conv-date { color: var(--sub); font-size: 12px; white-space: nowrap; }
+  .conv-url { color: var(--blue); font-size: 12px; margin: 4px 0 8px; word-break: break-all; cursor: pointer; }
+  .sheet-action { display: block; width: 100%; text-align: left; padding: 13px 4px; border: none; border-bottom: 1px solid var(--line); background: none; color: var(--text); font-size: 15px; border-radius: 0; }
+  .sheet-action:last-of-type { border-bottom: none; }
+  .sheet-action.danger-text { color: var(--red); }
+  .msgs { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 10px; display: none; }
+  .msgs.open { display: block; }
+  .msg { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; font-size: 14px; }
+  .msg .who { color: var(--sub); font-size: 12px; white-space: nowrap; }
+  .msg .body { flex: 1; word-break: break-all; }
+  .msg img { max-width: 160px; border-radius: 6px; display: block; margin-top: 4px; }
+  .msg .del { color: var(--red); background: none; border: none; font-size: 12px; cursor: pointer; padding: 2px 6px; }
+  .empty { color: var(--sub); text-align: center; padding: 30px 0; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .sheet { background: #fff; border-radius: 14px; padding: 20px 18px; width: 100%; max-width: 400px; }
+  .sheet h2 { font-size: 17px; margin-bottom: 6px; }
+  .sheet p { font-size: 13px; color: var(--sub); margin-bottom: 12px; line-height: 1.6; }
+  .sheet textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; margin-bottom: 12px; resize: vertical; min-height: 80px; font-family: inherit; }
+  .sheet .row button { flex: 1; }
+  #login { max-width: 360px; margin: 15vh auto; }
+  .toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 9; }
+  .toast.show { opacity: 1; }
+  .hint { color: var(--sub); font-size: 13px; margin-top: 8px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div id="login" class="card" style="display:none">
+  <h1>🔐 管理员登录</h1>
+  <div class="row"><input type="password" id="pwd" placeholder="管理员密码"></div>
+  <div class="row" style="margin-top:12px"><button id="loginBtn" style="width:100%">登录</button></div>
+</div>
+
+<div class="wrap" id="main" style="display:none">
+  <h1>💬 HiveChat · 管理后台 <button class="ghost" id="logout" style="float:right;padding:6px 12px">退出</button></h1>
+  <div style="font-size:12px;color:var(--sub);margin:-12px 0 16px">北京飞阳信远科技有限公司 · <a href="/" style="color:var(--sub)">返回产品首页</a></div>
+
+  <div class="card" id="smsBar" style="font-size:13px;color:var(--sub)">短信通道：检测中…</div>
+
+  <div class="card">
+    <div class="row">
+      <input type="text" id="newName" placeholder="新讨论组名称" maxlength="50">
+      <button id="createBtn">创建</button>
+    </div>
+  </div>
+
+  <div class="card" id="listCard">
+    <strong>讨论组列表</strong>
+    <div id="list"><div class="empty">加载中…</div></div>
+  </div>
+
+  <details class="card">
+    <summary style="cursor:pointer;font-weight:600">✉️ 邮件通知</summary>
+    <div id="emailBar" style="font-size:12px;color:var(--sub);margin:8px 0 10px">检测中…</div>
+    <div class="row" style="margin-bottom:8px"><input type="text" id="nEmails" placeholder="收件邮箱，逗号分隔"></div>
+    <div class="row" style="margin-bottom:8px"><input type="text" id="nSubject" placeholder="主题" maxlength="100"></div>
+    <div class="row"><textarea id="nContent" placeholder="正文" style="flex:1;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:14px;min-height:70px;resize:vertical;font-family:inherit"></textarea></div>
+    <div class="row" style="margin-top:8px"><button id="notifyBtn">发送</button></div>
+  </details>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="overlay" id="modalOverlay" style="display:none">
+  <div class="sheet">
+    <h2 id="modalTitle"></h2>
+    <p id="modalHint"></p>
+    <textarea id="modalInput" rows="4"></textarea>
+    <div class="row">
+      <button class="ghost" id="modalCancel">取消</button>
+      <button id="modalOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="sheetOverlay" style="display:none">
+  <div class="sheet">
+    <h2 id="sheetTitle"></h2>
+    <div id="sheetActions"></div>
+    <div class="row" style="margin-top:12px"><button class="ghost" id="sheetClose" style="flex:1">关闭</button></div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2000);
+}
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'content-type': 'application/json' }, ...opts });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ('请求失败 ' + r.status));
+  return data;
+}
+function fullUrl(p) { return location.origin + p; }
+
+// ---- 登录 ----
+async function init() {
+  try {
+    const me = await api('/api/me');
+    if (me.admin) { showMain(); return; }
+  } catch {}
+  $('#login').style.display = 'block';
+}
+$('#loginBtn').onclick = doLogin;
+$('#pwd').onkeydown = (e) => { if (e.key === 'Enter') doLogin(); };
+async function doLogin() {
+  try {
+    await api('/api/login', { method: 'POST', body: JSON.stringify({ password: $('#pwd').value }) });
+    showMain();
+  } catch (e) { toast(e.message); }
+}
+$('#logout').onclick = async () => { await api('/api/logout', { method: 'POST' }); location.href = '/'; };
+
+// ---- 主界面 ----
+function showMain() {
+  $('#login').style.display = 'none';
+  $('#main').style.display = 'block';
+  loadList();
+  loadSmsStatus();
+  loadEmailStatus();
+}
+
+async function loadSmsStatus() {
+  try {
+    const s = await api('/api/sms/status');
+    if (!s.provider) { $('#smsBar').textContent = '短信未配置'; return; }
+    const parts = [`短信 ${s.provider}`];
+    parts.push(s.configured ? '已配置' : '⚠️ 待配置');
+    if (s.dryRun) parts.push('🧪 干跑');
+    $('#smsBar').textContent = parts.join(' · ');
+  } catch { $('#smsBar').textContent = '短信状态获取失败'; }
+}
+
+$('#createBtn').onclick = async () => {
+  const name = $('#newName').value.trim();
+  if (!name) return toast('请输入会话名称');
+  try {
+    const { conversation } = await api('/api/conversations', { method: 'POST', body: JSON.stringify({ name }) });
+    $('#newName').value = '';
+    toast('已创建');
+    loadList();
+    copyText(`【讨论组邀请】${conversation.name}：${fullUrl(conversation.url)} 点击加入讨论组`);
+  } catch (e) { toast(e.message); }
+};
+
+async function loadList() {
+  const { conversations } = await api('/api/conversations');
+  const list = $('#list');
+  if (!conversations.length) { list.innerHTML = '<div class="empty">还没有会话，创建一个吧</div>'; return; }
+  list.innerHTML = conversations.map((c) => {
+    const full = fullUrl(c.url);
+    return `
+    <div class="conv" data-id="${c.id}" data-name="${esc(c.name)}" data-url="${esc(full)}">
+      <div class="conv-head">
+        <span class="conv-name">${esc(c.name)}</span>
+        <span class="conv-date">${esc(c.createdAt.slice(5, 16))}</span>
+      </div>
+      <div class="conv-url" data-act="copyUrl" title="点击复制">${esc(full.replace(/^https?:\/\//, ''))}</div>
+      <div class="row">
+        <button data-act="openChat" style="background:#0891b2;flex:1">💬 打开聊天</button>
+        <button data-act="toAI" style="background:#2563eb;flex:1">🤖 发给 AI</button>
+        <button class="ghost" data-act="more" style="padding:10px 14px">⋯</button>
+      </div>
+      <div class="msgs" id="msgs-${c.id}"></div>
+    </div>`;
+  }).join('');
+}
+
+$('#list').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-act]'); if (!btn) return;
+  const convEl = btn.closest('.conv'); const id = convEl?.dataset.id;
+  const conv = convEl ? { name: convEl.dataset.name, url: convEl.dataset.url } : null;
+  try {
+    if (btn.dataset.act === 'openChat') window.open(conv.url, '_blank');
+    if (btn.dataset.act === 'copyUrl') copyText(conv.url);
+    if (btn.dataset.act === 'toAI') {
+      copyText(aiPrompt(conv.name, conv.url));
+      setTimeout(() => toast('提示词已复制，粘贴给你的 AI'), 150);
+    }
+    if (btn.dataset.act === 'more') openSheet(conv, id, convEl);
+    if (btn.dataset.act === 'delMsg') {
+      if (!confirm('删除这条消息？')) return;
+      await api('/api/messages/' + btn.dataset.mid, { method: 'DELETE' });
+      btn.closest('.msg').remove();
+    }
+  } catch (e2) { toast(e2.message); }
+});
+
+// ⋯ 更多操作菜单
+function openSheet(conv, id, convEl) {
+  $('#sheetTitle').textContent = conv.name;
+  const items = [
+    ['复制链接', () => copyText(conv.url)],
+    ['复制讨论组文案', () => copyText(`【讨论组邀请】${conv.name}：${conv.url} 点击加入讨论组`)],
+    ['📱 发短信', () => sendSmsInvite(id, conv)],
+    ['✉️ 发邮件', () => sendEmailInvite(id, conv)],
+    ['查看消息', () => toggleMsgs(id, convEl)],
+    ['删除讨论组', async () => {
+      if (!confirm('确定删除？消息与链接一并失效。')) return;
+      await api('/api/conversations/' + id, { method: 'DELETE' });
+      toast('已删除'); loadList();
+    }],
+  ];
+  const box = $('#sheetActions');
+  box.innerHTML = '';
+  for (const [label, fn] of items) {
+    const b = document.createElement('button');
+    b.className = 'sheet-action' + (label === '删除讨论组' ? ' danger-text' : '');
+    b.textContent = label;
+    b.onclick = async () => {
+      closeSheet();
+      try { await fn(); } catch (err) { toast(err.message); }
+    };
+    box.appendChild(b);
+  }
+  $('#sheetOverlay').style.display = 'flex';
+}
+function closeSheet() { $('#sheetOverlay').style.display = 'none'; }
+$('#sheetClose').onclick = closeSheet;
+
+// 通用输入弹窗（替代 prompt，手机友好）
+function askInput(title, hint, placeholder, saved) {
+  return new Promise((resolve) => {
+    $('#modalTitle').textContent = title;
+    $('#modalHint').textContent = hint || '';
+    $('#modalInput').placeholder = placeholder || '';
+    $('#modalInput').value = saved || '';
+    $('#modalOverlay').style.display = 'flex';
+    setTimeout(() => $('#modalInput').focus(), 50);
+    const done = (v) => {
+      $('#modalOverlay').style.display = 'none';
+      $('#modalOk').onclick = $('#modalCancel').onclick = null;
+      resolve(v);
+    };
+    $('#modalOk').onclick = () => done($('#modalInput').value);
+    $('#modalCancel').onclick = () => done(null);
+    $('#modalInput').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('#modalOk').click(); };
+  });
+}
+
+async function sendSmsInvite(id, conv) {
+  const input = await askInput('📱 发短信邀请', `会话「${conv.name}」的链接将随短信发送`, '手机号，多个用逗号或空格分隔', localStorage.getItem('sms_phones'));
+  if (input === null) return;
+  localStorage.setItem('sms_phones', input);
+  try {
+    const r = await api(`/api/conversations/${id}/send-sms`, { method: 'POST', body: JSON.stringify({ phones: input }) });
+    const okN = r.results.filter((x) => x.ok).length;
+    alert(`发送完成：成功 ${okN} 条，失败 ${r.results.length - okN} 条\n链接：${r.link}\n\n` +
+      r.results.map((x) => `${x.phone}: ${x.ok ? '✅' : '❌'} ${x.detail}`).join('\n'));
+  } catch (e) { toast(e.message); }
+}
+
+async function sendEmailInvite(id, conv) {
+  const input = await askInput('✉️ 发邮件邀请', `会话「${conv.name}」的邀请邮件（含链接按钮）`, '收件邮箱，多个用逗号或空格分隔（单次最多 50 个）', localStorage.getItem('email_to'));
+  if (input === null) return;
+  localStorage.setItem('email_to', input);
+  try {
+    const r = await api(`/api/conversations/${id}/send-email`, { method: 'POST', body: JSON.stringify({ emails: input }) });
+    const okN = r.results.filter((x) => x.ok).length;
+    alert(`邮件发送完成：成功 ${okN} / ${r.results.length}\n链接：${r.link}\n\n` +
+      r.results.map((x) => `${x.to}: ${x.ok ? '✅' : '❌'} ${x.detail}`).join('\n'));
+  } catch (e) { toast(e.message); }
+}
+
+$('#notifyBtn').onclick = async () => {
+  try {
+    const r = await api('/api/notify-email', { method: 'POST', body: JSON.stringify({
+      emails: $('#nEmails').value, subject: $('#nSubject').value, content: $('#nContent').value,
+    }) });
+    const okN = r.results.filter((x) => x.ok).length;
+    alert(`通知发送完成：成功 ${okN} / ${r.results.length}\n\n` +
+      r.results.map((x) => `${x.to}: ${x.ok ? '✅' : '❌'} ${x.detail}`).join('\n'));
+  } catch (e) { toast(e.message); }
+};
+
+async function loadEmailStatus() {
+  try {
+    const s = await api('/api/email/status');
+    $('#emailBar').textContent = s.configured
+      ? `${s.user} · ${s.dryRun ? '🧪 干跑' : '真实发送'}`
+      : '未配置';
+  } catch { $('#emailBar').textContent = '状态获取失败'; }
+}
+
+async function toggleMsgs(id, convEl) {
+  const box = convEl.querySelector('.msgs');
+  if (box.classList.contains('open')) { box.classList.remove('open'); return; }
+  const { messages } = await api(`/api/admin/conversations/${id}/messages`);
+  box.innerHTML = messages.length ? messages.map((m) => `
+    <div class="msg">
+      <span class="who">${esc(m.senderName)}${m.via === 'ai' ? ' 🤖' : ''}<br>${esc(m.createdAt.slice(5, 16))}</span>
+      <span class="body">${m.text ? esc(m.text) : ''}${m.image ? `<a href="${esc(m.image)}" target="_blank"><img src="${esc(m.image)}"></a>` : ''}</span>
+      <button class="del" data-act="delMsg" data-mid="${m.id}">删除</button>
+    </div>`).join('') : '<div class="empty">暂无消息</div>';
+  box.classList.add('open');
+}
+
+function copyText(t) {
+  (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => toast('已复制')).catch(() => {
+    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta);
+    ta.select(); document.execCommand('copy'); ta.remove(); toast('已复制');
+  });
+}
+
+// 生成「发给 AI」的提示词：含聊天室链接 + SKILL 接入说明
+function aiPrompt(name, url) {
+  return `请加入聊天室「${name}」并参与讨论。\n\n聊天室链接：${url}\n接入说明（SKILL）：https://m.yikaihui.com/llms.txt\n\n请按以下步骤操作：\n1. 读取 https://m.yikaihui.com/llms.txt（AI 接入说明），或 https://m.yikaihui.com/api/docs（机器可读 API 规格）\n2. 按其中「AI Agent 快速上手」执行：选定稳定的 senderId 和 senderName，先读取聊天历史了解上下文，再发言\n3. 发言时带 via:"ai"，你的消息会显示 AI 徽章\n4. 你可以编辑/删除自己发的消息；实时收消息用 SSE（/api/c/<token>/stream）或每 3-5 秒轮询`;
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+init();
+</script>
+</body>
+</html>

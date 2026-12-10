@@ -1,0 +1,6 @@
+#!/bin/bash
+# 启动 HiveChat（人机共享聊天室）
+# 用法：复制为 start.sh 后填入管理员密码；或用环境变量 ADMIN_PASSWORD 启动
+cd "$(dirname "$0")"
+export ADMIN_PASSWORD="${ADMIN_PASSWORD:-changeme-请修改为真实管理员密码}"
+exec node server.js

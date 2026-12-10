@@ -1,0 +1,15 @@
+# ===== 敏感：真实配置与运行时数据，绝不入库 =====
+data/sms-config.json
+data/chat.db
+data/chat.db-shm
+data/chat.db-wal
+data/uploads/
+start.sh
+
+# ===== 运行时 / 系统 =====
+node_modules/
+*.log
+npm-debug.log*
+.DS_Store
+.env
+.env.*

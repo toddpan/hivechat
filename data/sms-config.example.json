@@ -1,0 +1,25 @@
+{
+  "_说明": "复制为 sms-config.json 后填写。dryRun=true 时只记录不真实发送，签名过审后改 false。模板参数里的 {link} 会替换成会话链接。",
+  "provider": "jpush",
+  "dryRun": true,
+  "publicBaseUrl": "https://your-domain.com",
+  "jpush": {
+    "appKey": "填 sooncore-zuoye 的 AppKey",
+    "masterSecret": "填 MasterSecret（工作台-应用管理-设置&密钥）",
+    "templateId": 0,
+    "signId": 32639,
+    "templatePara": {
+      "content": "客服讨论组邀请，点击加入 {link}，可在群内反馈问题"
+    }
+  },
+  "ucloud": {
+    "publicKey": "填 AccessKey ID（控制台-API密钥）",
+    "privateKey": "填 AccessKey Secret",
+    "templateId": "填模板工单ID，如 MTA20261210354199",
+    "sigContent": "北京飞阳信远科技有限公司",
+    "projectId": "1",
+    "templateParams": [
+      "{link}"
+    ]
+  }
+}
