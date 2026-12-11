@@ -383,12 +383,35 @@ async function post(payload) {
   } catch (e) { alert('发送失败: ' + e.message); }
 }
 
-// 图片：支持一次多选（最多 9 张），逐张压缩后依次发送
+// 图片：支持一次多选（最多 9 张），逐张压缩后依次发送；也支持从剪贴板粘贴
 $('#imgBtn').onclick = () => $('#imgFile').click();
-$('#imgFile').onchange = async () => {
+$('#imgFile').onchange = () => {
   const files = [...$('#imgFile').files];
   $('#imgFile').value = '';
-  if (!files.length || !convAlive) return;
+  processImageFiles(files);
+};
+
+// 粘贴图片：在页面任意位置 Cmd/Ctrl+V 粘贴剪贴板里的图片（截图、复制的图片等）
+document.addEventListener('paste', (e) => {
+  if (!convAlive) return;
+  const items = (e.clipboardData && e.clipboardData.items) || [];
+  const files = [];
+  for (const item of items) {
+    if (item.kind === 'file' && item.type && item.type.indexOf('image/') === 0) {
+      const f = item.getAsFile();
+      if (f) files.push(f);
+    }
+  }
+  if (!files.length) return; // 非图片粘贴（如文本）不拦截，走默认行为
+  e.preventDefault();
+  processImageFiles(files);
+});
+
+// 统一的图片处理：过滤、限 9 张、逐张压缩发送（文件选择与粘贴共用）
+async function processImageFiles(fileList) {
+  if (!convAlive) return;
+  const files = [...fileList];
+  if (!files.length) return;
   const imgs = files.filter((f) => /^image\//.test(f.type));
   if (imgs.length < files.length) alert('已跳过 ' + (files.length - imgs.length) + ' 个非图片文件');
   if (imgs.length > 9) { imgs.length = 9; alert('单次最多发送 9 张，已截取前 9 张'); }
@@ -405,7 +428,7 @@ $('#imgFile').onchange = async () => {
   }
   btn.disabled = false;
   btn.style.opacity = '';
-};
+}
 
 function compressImage(file) {
   return new Promise((resolve, reject) => {
