@@ -49,6 +49,14 @@
   .meta .edit { font-size: 11px; color: var(--blue); background: none; border: none; cursor: pointer; padding: 2px; }
   #editBar { display: none; align-items: center; justify-content: space-between; padding: 6px 14px; background: #fff7e6; border-top: 1px solid #ffd591; font-size: 12px; color: #ad6800; }
   #editBar button { border: none; background: none; color: var(--blue); font-size: 12px; padding: 2px 6px; }
+  #ctxMenu { position: fixed; z-index: 50; display: none; background: #fff; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,.18); overflow: hidden; min-width: 132px; padding: 4px 0; }
+  #ctxMenu .ctx-item { display: block; width: 100%; padding: 12px 18px; border: none; background: none; text-align: left; font-size: 14px; color: #333; cursor: pointer; }
+  #ctxMenu .ctx-item:active { background: #f2f2f2; }
+  .quote { max-width: 100%; margin: 0 0 4px; padding: 5px 9px; background: rgba(0,0,0,.055); border-radius: 6px; font-size: 12px; color: #999; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #quoteBar { display: none; align-items: center; gap: 8px; padding: 7px 14px; background: #f2f3f5; border-top: 1px solid var(--line); font-size: 12px; color: #666; }
+  #quoteBar #quoteBarText { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #quoteBar button { border: none; background: none; color: var(--sub); font-size: 17px; cursor: pointer; padding: 0 6px; line-height: 1; }
+  #toast { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 60; display: none; background: rgba(0,0,0,.75); color: #fff; padding: 9px 18px; border-radius: 8px; font-size: 14px; pointer-events: none; }
 
   footer {
     flex: none; background: #f7f7f7; border-top: 1px solid var(--line);
@@ -93,6 +101,7 @@
 
 <div id="msgs"></div>
 <div id="editBar"><span>✏️ 正在编辑一条消息</span><button id="editCancel">取消编辑</button></div>
+<div id="quoteBar"><span id="quoteBarText"></span><button id="quoteBarCancel" title="取消引用">×</button></div>
 
 <footer id="inputBar">
   <button id="imgBtn" title="发送图片（可多选）">🖼️</button>
@@ -111,6 +120,8 @@
   </div>
 </div>
 
+<div id="ctxMenu"><button class="ctx-item" id="ctxCopy">复制文本</button><button class="ctx-item" id="ctxQuote">引用回复</button></div>
+<div id="toast"></div>
 <div id="viewer"><img id="viewerImg" alt=""></div>
 
 <script>
@@ -181,6 +192,7 @@ function renderMsg(m, scroll) {
   const el = document.createElement('div');
   el.className = 'msg' + (m.senderId === senderId ? ' mine' : '');
   el.dataset.id = m.id;
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); showCtxMenu(e.clientX, e.clientY, m); });
   fillMsg(el, m);
   msgsEl.appendChild(el);
   if (scroll) requestAnimationFrame(() => { msgsEl.scrollTop = msgsEl.scrollHeight; });
@@ -192,10 +204,12 @@ function fillMsg(el, m) {
   const aiBadge = m.via === 'ai' && !(m.senderName || '').includes('🤖') ? ' 🤖' : '';
   const imgHtml = m.image ? `<a class="zoom"><img loading="lazy" src="${esc(m.image)}" alt="图片"></a>` : '';
   const textHtml = m.text ? esc(m.text) : '';
+  const quoteHtml = m.quote ? `<div class="quote">${esc(m.quote.name || '')}：${esc(m.quote.text || '')}</div>` : '';
   el.innerHTML = `
     <div class="avatar" style="background:${colorOf(m.senderName)}">${esc(m.senderName.slice(0, 1))}</div>
     <div class="bubble-wrap">
       ${mine ? '' : `<div class="name">${esc(m.senderName)}${aiBadge}</div>`}
+      ${quoteHtml}
       <div class="bubble">${imgHtml}${textHtml}</div>
       <div class="meta">
         <span class="time">${fmtTime(m.createdAt)}</span>
@@ -369,7 +383,9 @@ async function sendText() {
     return;
   }
   textEl.value = ''; autoGrow();
-  await post({ text });
+  const q = pendingQuote;
+  cancelQuote();
+  await post(q ? { text, quote: q } : { text });
 }
 
 async function post(payload) {
@@ -382,6 +398,69 @@ async function post(payload) {
     // 消息会通过 SSE 回显；弱网时 SSE 断了则直接补渲染
   } catch (e) { alert('发送失败: ' + e.message); }
 }
+
+// ---------- 消息右键菜单：复制文本 / 引用回复 ----------
+let ctxMsg = null;
+const ctxMenu = $('#ctxMenu');
+
+function showCtxMenu(x, y, m) {
+  ctxMsg = m;
+  $('#ctxCopy').style.display = m.text ? '' : 'none';
+  ctxMenu.style.display = 'block';
+  const mw = ctxMenu.offsetWidth, mh = ctxMenu.offsetHeight;
+  ctxMenu.style.left = Math.max(4, Math.min(x, window.innerWidth - mw - 4)) + 'px';
+  ctxMenu.style.top = Math.max(4, Math.min(y, window.innerHeight - mh - 4)) + 'px';
+}
+function hideCtxMenu() { ctxMenu.style.display = 'none'; ctxMsg = null; }
+
+document.addEventListener('click', (e) => { if (!e.target.closest('#ctxMenu')) hideCtxMenu(); });
+document.addEventListener('scroll', hideCtxMenu, true);
+window.addEventListener('resize', hideCtxMenu);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideCtxMenu(); });
+
+$('#ctxCopy').addEventListener('click', () => { const m = ctxMsg; hideCtxMenu(); if (m) doCopy(m.text); });
+$('#ctxQuote').addEventListener('click', () => { const m = ctxMsg; hideCtxMenu(); if (m) startQuote(m); });
+
+async function doCopy(text) {
+  if (!text) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast('已复制');
+  } catch { showToast('复制失败'); }
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.style.display = 'none'; }, 1400);
+}
+
+let pendingQuote = null;
+function startQuote(m) {
+  const snippet = m.text ? m.text.slice(0, 60) : (m.image ? '[图片]' : '');
+  pendingQuote = { id: m.id, name: m.senderName, text: snippet };
+  $('#quoteBarText').textContent = `引用 ${pendingQuote.name}：${snippet}`;
+  $('#quoteBar').style.display = 'flex';
+  $('#text').focus();
+}
+function cancelQuote() {
+  pendingQuote = null;
+  $('#quoteBar').style.display = 'none';
+}
+$('#quoteBarCancel').addEventListener('click', cancelQuote);
 
 // 图片：支持一次多选（最多 9 张），逐张压缩后依次发送；也支持从剪贴板粘贴
 $('#imgBtn').onclick = () => $('#imgFile').click();

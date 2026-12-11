@@ -65,6 +65,7 @@ db.exec(`
 `);
 // 迁移：消息增加 via 字段（human/ai）
 try { db.exec(`ALTER TABLE messages ADD COLUMN via TEXT NOT NULL DEFAULT 'human'`); } catch {}
+try { db.exec(`ALTER TABLE messages ADD COLUMN quote TEXT`); } catch {}
 
 const qConvByToken = db.prepare('SELECT * FROM conversations WHERE token = ?');
 const qConvById = db.prepare('SELECT * FROM conversations WHERE id = ?');
@@ -418,6 +419,8 @@ function sendJson(res, status, obj) {
 }
 
 function msgJson(row) {
+  let quote = null;
+  if (row.quote) { try { quote = JSON.parse(row.quote); } catch { quote = null; } }
   return {
     id: row.id,
     senderId: row.sender_id,
@@ -425,6 +428,7 @@ function msgJson(row) {
     text: row.text,
     image: row.image,
     via: row.via || 'human',
+    quote,
     createdAt: row.created_at,
   };
 }
@@ -752,8 +756,15 @@ const server = http.createServer(async (req, res) => {
         let image = null;
         if (body.image) image = saveImage(body.image);
         const via = body.via === 'ai' ? 'ai' : 'human';
-        const r = db.prepare('INSERT INTO messages (conv_id, sender_id, sender_name, text, image, via) VALUES (?,?,?,?,?,?)')
-          .run(conv.id, senderId, senderName, text || null, image, via);
+        let quote = null;
+        if (body.quote && typeof body.quote === 'object') {
+          const qName = String(body.quote.name || '').trim().slice(0, 30);
+          const qText = String(body.quote.text || '').trim().slice(0, 100);
+          const qId = Number(body.quote.id) || null;
+          if (qName || qText) quote = JSON.stringify({ id: qId, name: qName, text: qText });
+        }
+        const r = db.prepare('INSERT INTO messages (conv_id, sender_id, sender_name, text, image, via, quote) VALUES (?,?,?,?,?,?,?)')
+          .run(conv.id, senderId, senderName, text || null, image, via, quote);
         const row = qMessage.get(Number(r.lastInsertRowid));
         broadcast(conv.id, 'message', msgJson(row));
         return sendJson(res, 200, { message: msgJson(row) });
