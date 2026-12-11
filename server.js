@@ -66,6 +66,13 @@ db.exec(`
 // 迁移：消息增加 via 字段（human/ai）
 try { db.exec(`ALTER TABLE messages ADD COLUMN via TEXT NOT NULL DEFAULT 'human'`); } catch {}
 try { db.exec(`ALTER TABLE messages ADD COLUMN quote TEXT`); } catch {}
+db.exec(`CREATE TABLE IF NOT EXISTS conv_reads (
+  conv_id      INTEGER NOT NULL,
+  sender_id    TEXT NOT NULL,
+  last_read_id INTEGER NOT NULL DEFAULT 0,
+  updated_at   TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  PRIMARY KEY (conv_id, sender_id)
+)`);
 
 const qConvByToken = db.prepare('SELECT * FROM conversations WHERE token = ?');
 const qConvById = db.prepare('SELECT * FROM conversations WHERE id = ?');
@@ -79,6 +86,11 @@ const qDeleteConvMsgs = db.prepare('DELETE FROM messages WHERE conv_id = ?');
 const qMessages = db.prepare('SELECT * FROM messages WHERE conv_id = ? ORDER BY id');
 const qMessage = db.prepare('SELECT * FROM messages WHERE id = ?');
 const qDeleteMessage = db.prepare('DELETE FROM messages WHERE id = ?');
+const qUpsertRead = db.prepare(`INSERT INTO conv_reads (conv_id, sender_id, last_read_id) VALUES (?,?,?)
+  ON CONFLICT(conv_id, sender_id) DO UPDATE SET last_read_id = excluded.last_read_id, updated_at = datetime('now','localtime')
+  WHERE excluded.last_read_id > conv_reads.last_read_id`);
+const qReads = db.prepare('SELECT sender_id, last_read_id FROM conv_reads WHERE conv_id = ?');
+const qDeleteConvReads = db.prepare('DELETE FROM conv_reads WHERE conv_id = ?');
 const qInsertSmsLog = db.prepare('INSERT INTO sms_log (conv_id, phone, provider, status, detail) VALUES (?,?,?,?,?)');
 const qSmsLogs = db.prepare('SELECT * FROM sms_log ORDER BY id DESC LIMIT 100');
 
@@ -697,6 +709,18 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, deletedMessages: qDeleteConvMsgs.changes, deletedImages: true });
     }
 
+    // 管理员清空会话内全部消息（保留会话与链接）
+    if (method === 'DELETE' && /^\/api\/conversations\/(\d+)\/messages$/.test(p)) {
+      const id = Number(p.split('/')[3]);
+      const c = qConvById.get(id);
+      if (!c) return sendJson(res, 404, { error: '会话不存在' });
+      for (const m of qMessages.all(id)) deleteMessageFiles(m);
+      const n = qDeleteConvMsgs.run(id).changes;
+      qDeleteConvReads.run(id);
+      broadcast(id, 'messages_cleared', {});
+      return sendJson(res, 200, { ok: true, deletedMessages: n });
+    }
+
     // 管理员查看/管理会话消息
     if (method === 'GET' && /^\/api\/admin\/conversations\/(\d+)\/messages$/.test(p)) {
       const id = Number(p.split('/')[4]);
@@ -733,7 +757,7 @@ const server = http.createServer(async (req, res) => {
 
     // ===== 参会者（凭会话 token）=====
     let m;
-    if ((m = p.match(/^\/api\/c\/([A-Za-z0-9_-]+)\/(info|messages|stream)$/))) {
+    if ((m = p.match(/^\/api\/c\/([A-Za-z0-9_-]+)\/(info|messages|stream|read)$/))) {
       const conv = qConvByToken.get(m[1]);
       if (!conv) return sendJson(res, 404, { error: '会话不存在或已删除' });
       const action = m[2];
@@ -742,8 +766,19 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { name: conv.name, createdAt: conv.created_at });
       }
 
+      if (action === 'read' && method === 'POST') {
+        const body = await readJson(req);
+        const senderId = String(body.senderId || '').slice(0, 64);
+        const lastReadId = Number(body.lastReadId) || 0;
+        if (!senderId) return sendJson(res, 400, { error: '缺少 senderId' });
+        qUpsertRead.run(conv.id, senderId, lastReadId);
+        broadcast(conv.id, 'read', { senderId, lastReadId });
+        return sendJson(res, 200, { ok: true });
+      }
+
       if (action === 'messages' && method === 'GET') {
-        return sendJson(res, 200, { messages: qMessages.all(conv.id).map(msgJson) });
+        const reads = qReads.all(conv.id).map((r) => ({ senderId: r.sender_id, lastReadId: r.last_read_id }));
+        return sendJson(res, 200, { messages: qMessages.all(conv.id).map(msgJson), reads });
       }
 
       if (action === 'messages' && method === 'POST') {

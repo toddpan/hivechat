@@ -220,6 +220,11 @@ function openSheet(conv, id, convEl) {
     ['📱 发短信', () => sendSmsInvite(id, conv)],
     ['✉️ 发邮件', () => sendEmailInvite(id, conv)],
     ['查看消息', () => toggleMsgs(id, convEl)],
+    ['🧹 清空聊天记录', async () => {
+      if (!confirm('确定清空该讨论组的全部消息？不可恢复。')) return;
+      await api('/api/conversations/' + id + '/messages', { method: 'DELETE' });
+      toast('已清空'); loadList();
+    }],
     ['删除讨论组', async () => {
       if (!confirm('确定删除？消息与链接一并失效。')) return;
       await api('/api/conversations/' + id, { method: 'DELETE' });
@@ -230,7 +235,7 @@ function openSheet(conv, id, convEl) {
   box.innerHTML = '';
   for (const [label, fn] of items) {
     const b = document.createElement('button');
-    b.className = 'sheet-action' + (label === '删除讨论组' ? ' danger-text' : '');
+    b.className = 'sheet-action' + (label.includes('删除') || label.includes('清空') ? ' danger-text' : '');
     b.textContent = label;
     b.onclick = async () => {
       closeSheet();

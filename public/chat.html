@@ -47,6 +47,7 @@
   .meta .time { font-size: 10px; color: var(--sub); }
   .meta .del { font-size: 11px; color: var(--red); background: none; border: none; cursor: pointer; padding: 2px; }
   .meta .edit { font-size: 11px; color: var(--blue); background: none; border: none; cursor: pointer; padding: 2px; }
+  .meta .read-status { font-size: 10px; color: var(--blue); }
   #editBar { display: none; align-items: center; justify-content: space-between; padding: 6px 14px; background: #fff7e6; border-top: 1px solid #ffd591; font-size: 12px; color: #ad6800; }
   #editBar button { border: none; background: none; color: var(--blue); font-size: 12px; padding: 2px 6px; }
   #ctxMenu { position: fixed; z-index: 50; display: none; background: #fff; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,.18); overflow: hidden; min-width: 132px; padding: 4px 0; }
@@ -163,6 +164,35 @@ function dead(msg) {
 
 // ---- 消息渲染 ----
 const seen = new Set();
+
+// ---- 已读回执 ----
+let readMap = {};          // senderId -> 最后已读消息 id
+let lastReportedRead = 0;
+function isReadByOthers(mid) {
+  for (const sid in readMap) {
+    if (sid !== senderId && readMap[sid] >= mid) return true;
+  }
+  return false;
+}
+function reportRead() {
+  if (!convAlive || document.hidden) return;
+  const els = msgsEl.querySelectorAll('.msg');
+  if (!els.length) return;
+  let lastId = 0;
+  for (const el of els) lastId = Math.max(lastId, Number(el.dataset.id) || 0);
+  if (!lastId || lastId <= lastReportedRead) return;
+  lastReportedRead = lastId;
+  fetch(`/api/c/${TOKEN}/read`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ senderId, lastReadId: lastId }),
+  }).catch(() => {});
+}
+function refreshReadStatus() {
+  for (const el of msgsEl.querySelectorAll('.msg.mine')) {
+    const badge = el.querySelector('.read-status');
+    if (badge) badge.style.display = isReadByOthers(Number(el.dataset.id)) ? '' : 'none';
+  }
+}
 function fmtTime(iso) {
   const d = new Date(iso.replace(/-/g, '/'));
   const now = new Date();
@@ -212,6 +242,7 @@ function fillMsg(el, m) {
       ${quoteHtml}
       <div class="bubble">${imgHtml}${textHtml}</div>
       <div class="meta">
+        ${mine ? `<span class="read-status"${isReadByOthers(m.id) ? '' : ' style="display:none"'}>已读</span>` : ''}
         <span class="time">${fmtTime(m.createdAt)}</span>
         ${mine ? '<button class="edit">编辑</button><button class="del">删除</button>' : ''}
       </div>
@@ -259,12 +290,15 @@ async function loadHistory() {
   const r = await fetch(`/api/c/${TOKEN}/messages`);
   const d = await r.json();
   if (!r.ok) { dead(d.error); return; }
+  readMap = {};
+  for (const rd of d.reads || []) readMap[rd.senderId] = rd.lastReadId;
   for (const m of d.messages) {
     maybeTimeSep(m.createdAt);
     renderMsg(m, false);
   }
   msgsEl.scrollTop = msgsEl.scrollHeight;
   updateCount(d.messages.length);
+  reportRead();
 }
 let msgCount = 0;
 function updateCount(delta) {
@@ -325,6 +359,7 @@ function updateBadge() {
 }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && unread > 0) { unread = 0; updateBadge(); }
+  if (!document.hidden) reportRead();
 });
 
 // ---- 实时（SSE）----
@@ -337,7 +372,7 @@ function openSSE() {
     const nearBottom = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 120;
     renderMsg(m, nearBottom);
     updateCount(1);
-    if (document.hidden) { unread++; updateBadge(); }
+    if (document.hidden) { unread++; updateBadge(); } else { reportRead(); }
   });
   es.addEventListener('message_deleted', (e) => localRemove(JSON.parse(e.data).id));
   es.addEventListener('message_updated', (e) => {
@@ -352,6 +387,19 @@ function openSSE() {
     }
   });
   es.addEventListener('conv_deleted', () => dead('管理员已删除该会话'));
+  es.addEventListener('read', (e) => {
+    const d = JSON.parse(e.data);
+    readMap[d.senderId] = d.lastReadId;
+    refreshReadStatus();
+  });
+  es.addEventListener('messages_cleared', () => {
+    msgsEl.innerHTML = '<div class="time-sep"><span>聊天记录已清空</span></div>';
+    seen.clear();
+    msgCount = 0;
+    updateCount(0);
+    readMap = {};
+    lastReportedRead = 0;
+  });
   es.onerror = () => { /* EventSource 自动重连 */ };
 }
 function closeSSE() { es && es.close(); }
